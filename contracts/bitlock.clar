@@ -79,3 +79,78 @@
 (define-read-only (get-loan-details (loan-id uint))
   (map-get? loans {loan-id: loan-id})
 )
+
+(define-read-only (get-user-loans (user principal))
+  (map-get? user-loans {user: user})
+)
+
+(define-read-only (get-platform-stats)
+  {
+    total-btc-locked: (var-get total-btc-locked),
+    total-loans-issued: (var-get total-loans-issued),
+    minimum-collateral-ratio: (var-get minimum-collateral-ratio),
+    liquidation-threshold: (var-get liquidation-threshold)
+  }
+)
+
+(define-read-only (get-valid-assets)
+  VALID-ASSETS
+)
+
+;; PRIVATE UTILITY FUNCTIONS
+
+(define-private (calculate-collateral-ratio (collateral uint) (loan uint) (btc-price uint))
+  (let
+    (
+      (collateral-value (* collateral btc-price))
+      (ratio (* (/ collateral-value loan) u100))
+    )
+    ratio
+  )
+)
+
+(define-private (calculate-interest (principal uint) (rate uint) (blocks uint))
+  (let
+    (
+      (interest-per-block (/ (* principal rate) (* u100 u144)))
+      (total-interest (* interest-per-block blocks))
+    )
+    total-interest
+  )
+)
+
+(define-private (validate-loan-id (loan-id uint))
+  (and 
+    (> loan-id u0)
+    (<= loan-id (var-get total-loans-issued))
+  )
+)
+
+(define-private (is-valid-asset (asset (string-ascii 3)))
+  (is-some (index-of VALID-ASSETS asset))
+)
+
+(define-private (is-valid-price (price uint))
+  (and 
+    (> price u0)
+    (<= price u1000000000000)
+  )
+)
+
+(define-private (not-equal-loan-id (id uint))
+  (not (is-eq id id))
+)
+
+(define-private (check-liquidation (loan-id uint))
+  (let
+    (
+      (loan (unwrap! (map-get? loans {loan-id: loan-id}) ERR-LOAN-NOT-FOUND))
+      (btc-price (unwrap! (get price (map-get? collateral-prices {asset: "BTC"})) ERR-NOT-INITIALIZED))
+      (current-ratio (calculate-collateral-ratio (get collateral-amount loan) (get loan-amount loan) btc-price))
+    )
+    (if (<= current-ratio (var-get liquidation-threshold))
+      (liquidate-position loan-id)
+      (ok true)
+    )
+  )
+)
